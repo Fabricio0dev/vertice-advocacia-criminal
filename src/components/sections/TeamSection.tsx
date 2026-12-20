@@ -1,11 +1,30 @@
+import { useLayoutEffect, useRef } from 'react';
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowUpRight } from 'lucide-react';
 import { team, type Attorney } from '../../data/siteContent';
 import PortraitPlaceholder from '../ui/PortraitPlaceholder';
 import Reveal from '../ui/Reveal';
 
-export default function TeamSection({ onOpen }: { onOpen: (p: Attorney) => void }) {
+gsap.registerPlugin(ScrollTrigger);
+
+export default function TeamSection({ onOpen, reduced }: { onOpen: (p: Attorney) => void; reduced: boolean }) {
+  const root = useRef<HTMLElement>(null);
+  // Profundidade: cada retrato desliza dentro da moldura em velocidade própria enquanto a página rola.
+  useLayoutEffect(() => {
+    if (reduced || !root.current) return;
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>('.retrato-par').forEach((r, i) => {
+        gsap.fromTo(r, { yPercent: -6 - i * 2 }, { yPercent: 6 + i * 2, ease: 'none', scrollTrigger: { trigger: r.parentElement, start: 'top bottom', end: 'bottom top', scrub: true } });
+      });
+      gsap.utils.toArray<HTMLElement>('.equipe-card').forEach((c, i) => {
+        gsap.fromTo(c, { y: 60 + (i % 2) * 70 }, { y: 0, ease: 'none', scrollTrigger: { trigger: root.current, start: 'top 85%', end: 'center 55%', scrub: true } });
+      });
+    }, root);
+    return () => ctx.revert();
+  }, [reduced]);
   return (
-    <section id="equipe" aria-labelledby="team-title" className="relative border-t border-[var(--border-hairline)] bg-carbon py-24 md:py-36">
+    <section ref={root} id="equipe" aria-labelledby="team-title" className="relative border-t border-[var(--border-hairline)] bg-carbon py-24 md:py-36">
       <div className="mx-auto max-w-[1600px] px-6 md:px-10 lg:px-14">
         <div className="grid gap-8 md:grid-cols-[1fr_1fr] md:items-end">
           <div>
@@ -20,11 +39,13 @@ export default function TeamSection({ onOpen }: { onOpen: (p: Attorney) => void 
         </div>
         <ul className="mt-14 grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:mt-20 lg:grid-cols-4">
           {team.map((p, i) => (
-            <li key={p.id}>
+            <li key={p.id} className="equipe-card">
               <button className="group block w-full text-left" onClick={() => onOpen(p)} data-cursor="VER" aria-label={`Ver biografia demonstrativa de ${p.name}`}>
                 <Reveal variant="clip-reveal" delay={i * 110} className="relative aspect-[3/4] overflow-hidden border border-[var(--border-hairline)]">
-                  <div className="h-full w-full grayscale contrast-125 transition-[filter,transform] duration-[1.2s] ease-[var(--ease)] group-hover:scale-[1.03] group-hover:grayscale-[0.55] group-hover:sepia-[0.25]">
-                    <PortraitPlaceholder person={p} />
+                  <div className="retrato-par absolute inset-x-0 -top-[9%] h-[118%]">
+                    <div className="h-full w-full grayscale contrast-125 transition-[filter,transform] duration-[1.2s] ease-[var(--ease)] group-hover:scale-[1.03] group-hover:grayscale-[0.55] group-hover:sepia-[0.25]">
+                      <PortraitPlaceholder person={p} />
+                    </div>
                   </div>
                   <span className="mono-label absolute left-4 top-4 border border-[var(--border-active)] bg-[rgba(5,5,6,0.6)] px-2 py-1 text-[9.5px] text-gold">
                     Perfil demonstrativo

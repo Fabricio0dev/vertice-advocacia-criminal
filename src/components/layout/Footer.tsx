@@ -1,9 +1,24 @@
+import { useLayoutEffect, useRef } from 'react';
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowUp } from 'lucide-react';
 import { contact, legal, nav, practiceAreas, brand } from '../../data/siteContent';
 import Monogram from '../ui/Monogram';
 import { goTo } from './Header';
+import { salvarEscolha, useNivelMovimento } from '../../hooks/useReducedMotion';
 
-export default function Footer({ onPrivacy }: { onPrivacy: () => void }) {
+gsap.registerPlugin(ScrollTrigger);
+
+export default function Footer({ onPrivacy, reduced }: { onPrivacy: () => void; reduced: boolean }) {
+  const nivel = useNivelMovimento();
+  const marca = useRef<HTMLParagraphElement>(null);
+  // Encerramento: a palavra VÉRTICE se ergue e se abre quando o rodapé chega.
+  useLayoutEffect(() => {
+    const el = marca.current;
+    if (reduced || !el) return;
+    const tw = gsap.fromTo(el, { yPercent: 55, letterSpacing: '-0.09em', opacity: 0.015 }, { yPercent: 0, letterSpacing: '-0.03em', opacity: 0.07, ease: 'none', scrollTrigger: { trigger: el.parentElement, start: 'top bottom', end: 'bottom bottom', scrub: true } });
+    return () => { tw.scrollTrigger?.kill(); tw.kill(); };
+  }, [reduced]);
   return (
     <footer className="relative overflow-hidden border-t border-[var(--border-hairline)] bg-carbon pt-20" aria-labelledby="footer-title">
       <h2 id="footer-title" className="sr-only">Rodapé</h2>
@@ -64,11 +79,20 @@ export default function Footer({ onPrivacy }: { onPrivacy: () => void }) {
             Voltar ao topo <ArrowUp size={14} strokeWidth={1.25} />
           </button>
         </div>
+        <p className="pb-4">
+          <button
+            onClick={() => salvarEscolha(nivel === 'reduzido' ? 'completo' : 'reduzido')}
+            className="link-underline mono-label text-[11px] text-ash hover:text-ink"
+            aria-pressed={nivel === 'reduzido'}
+          >
+            {nivel === 'reduzido' ? 'Ativar animações' : 'Reduzir movimento'}
+          </button>
+        </p>
         <p className="mono-label pb-4 text-[10px] text-mute">© {new Date().getFullYear()} VÉRTICE — marca fictícia para demonstração de design.</p>
       </div>
 
       <div aria-hidden="true" className="pointer-events-none select-none overflow-hidden">
-        <p className="font-display -mb-[0.2em] whitespace-nowrap text-center text-[25vw] leading-[0.85] text-ink" style={{ opacity: 0.035, letterSpacing: '-0.05em' }}>
+        <p ref={marca} className="font-display -mb-[0.2em] whitespace-nowrap text-center text-[25vw] leading-[0.85] text-ink" style={{ opacity: 0.05, letterSpacing: '-0.05em' }}>
           VÉRTICE
         </p>
       </div>

@@ -11,7 +11,7 @@ interface Props {
 }
 
 export default function Reveal({ as: Tag = 'div', className = '', variant = 'fade-up', delay = 0, children, style }: Props) {
-  const [ref, inView] = useInView<HTMLElement>(0.15);
+  const [ref, inView] = useInView<HTMLElement>(0.15, variant === 'clip-reveal');
   return (
     <Tag ref={ref} className={`${variant} ${inView ? 'is-in' : ''} ${className}`} style={{ transitionDelay: `${delay}ms`, ...style }}>
       {children}
