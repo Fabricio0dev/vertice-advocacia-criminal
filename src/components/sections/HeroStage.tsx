@@ -86,6 +86,18 @@ export default function HeroStage({ reduced, ready, onOpenArea }: Props) {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const finePointer = useMediaQuery('(pointer: fine)');
 
+  /* A placa pode ser tirada do site (celular com pouca memória). A reserva em CSS assume na hora e o 3D volta sozinho, até 2 vezes. */
+  const voltas = useRef(0);
+  const semPlaca = useCallback((volta: boolean) => {
+    setUseFallback(true);
+    if (!volta || voltas.current++ >= 2) return;
+    const tentar = () => {
+      if (document.hidden) document.addEventListener('visibilitychange', tentar, { once: true });
+      else window.setTimeout(() => setUseFallback(false), 1500);
+    };
+    tentar();
+  }, []);
+
   const live = useRef({ area: 0, step: -1, t: 0, userArea: false });
 
   const pickArea = useCallback((i: number, fromUser = false) => {
@@ -366,7 +378,7 @@ export default function HeroStage({ reduced, ready, onOpenArea }: Props) {
             <MonolithFallback />
           ) : (
             <Suspense fallback={null}>
-              <MonolithScene mobile={isMobile} reduced={reduced} finePointer={finePointer} onLost={() => setUseFallback(true)} />
+              <MonolithScene mobile={isMobile} reduced={reduced} finePointer={finePointer} onLost={semPlaca} />
             </Suspense>
           )}
         </div>

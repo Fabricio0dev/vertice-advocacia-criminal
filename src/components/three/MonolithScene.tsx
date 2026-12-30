@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { FaceRenderer } from '../../lib/faceRenderer';
+import { ceder, criarNitidez, placaServe, type Nitidez } from '../../lib/nitidez';
 import { layerAnchors, stage } from '../../lib/stageState';
 import {
   basaltSealTexture,
@@ -68,7 +69,8 @@ interface EngineOpts {
   mobile: boolean;
   reduced: boolean;
   finePointer: boolean;
-  onLost: () => void;
+  /** `volta`: a placa foi tirada do site e pode ser devolvida. */
+  onLost: (volta: boolean) => void;
 }
 
 export class MonolithEngine {
@@ -79,10 +81,12 @@ export class MonolithEngine {
   private pivot = new THREE.Group();
   private layers: THREE.Group[] = [];
   private rods: THREE.Mesh[] = [];
-  private shadow: THREE.Mesh;
+  private shadow = new THREE.Mesh();
   private face: FaceRenderer;
   private faceTex: THREE.CanvasTexture;
-  private envRT: THREE.WebGLRenderTarget;
+  private envRT?: THREE.WebGLRenderTarget;
+  private nitidez: Nitidez;
+  private morto = false;
   private envMats: { m: THREE.MeshStandardMaterial; base: number }[] = [];
   private disposables: { dispose(): void }[] = [];
   private raf = 0;
@@ -98,7 +102,15 @@ export class MonolithEngine {
 
   constructor(private container: HTMLElement, private opts: EngineOpts) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, opts.mobile ? 1.5 : 2));
+    const gl = this.renderer.getContext();
+    if (!placaServe(gl)) {
+      this.renderer.dispose();
+      this.renderer.forceContextLoss();
+      throw new Error('desenho por software');
+    }
+    const nitidez = Math.min(window.devicePixelRatio, opts.mobile ? 1.5 : 2);
+    this.renderer.setPixelRatio(nitidez);
+    this.nitidez = criarNitidez(gl, nitidez, (e) => { this.renderer.setPixelRatio(e); this.lastKey = ''; }, () => opts.onLost(false));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -107,11 +119,10 @@ export class MonolithEngine {
     canvas.setAttribute('aria-hidden', 'true');
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.style.opacity = '0';
+    canvas.style.transition = 'opacity 0.6s ease';
     container.appendChild(canvas);
     canvas.addEventListener('webglcontextlost', this.handleLost, false);
-
-    this.envRT = buildStudioEnvironment(this.renderer);
-    this.scene.environment = this.envRT.texture;
 
     this.camera.position.set(0, 0, 11);
     this.scene.add(this.root);
@@ -124,20 +135,31 @@ export class MonolithEngine {
     this.face.onChange = () => (this.faceTex.needsUpdate = true);
     this.disposables.push(this.faceTex);
 
-    this.build();
-
-    // sombra de contato
-    const shTex = contactShadowTexture();
-    const shMat = new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.6 });
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.6), shMat);
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.scene.add(this.shadow);
-    this.disposables.push(shTex, shMat, this.shadow.geometry);
-
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
     this.resize();
     if (opts.finePointer && !opts.reduced) window.addEventListener('pointermove', this.onPointer, { passive: true });
+    this.montar().catch((err) => {
+      console.warn('[VÉRTICE] Cena 3D não montada, ativando a reserva em CSS.', err);
+      if (!this.morto) opts.onLost(false);
+    });
+  }
+
+  /** Monta a cena em etapas curtas: num celular lento, montar tudo de uma vez congelava a abertura. */
+  private async montar() {
+    for (const _etapa of this.build()) {
+      await ceder();
+      if (this.morto) return;
+    }
+    this.envRT = buildStudioEnvironment(this.renderer);
+    this.scene.environment = this.envRT.texture;
+    await ceder();
+    if (this.morto) return;
+    // A placa prepara os materiais em segundo plano, sem segurar a página.
+    await this.renderer.compileAsync(this.scene, this.camera);
+    if (this.morto) return;
+    this.nitidez.comecar(() => this.desenhar(performance.now()));
+    this.renderer.domElement.style.opacity = '1';
     this.raf = requestAnimationFrame(this.loop);
   }
 
@@ -149,13 +171,17 @@ export class MonolithEngine {
     return m;
   }
 
-  private build() {
+  private *build() {
     const brushed = brushedTexture();
     brushed.repeat.set(2, 2);
+    yield;
     const mineral = mineralTexture();
+    yield;
     const plateTex = plateTexture();
     const capTex = chassisCapTexture();
+    yield;
     const sealTex = basaltSealTexture();
+    yield;
     this.disposables.push(brushed, mineral, plateTex, capTex, sealTex);
 
     /* 01 — Lâmina frontal em vidro fumê óptico + face dinâmica */
@@ -190,6 +216,8 @@ export class MonolithEngine {
     const frameMat = this.std({ color: '#b8995f', metalness: 0.92, roughness: 0.34, roughnessMap: brushed }, 1.25);
     l2.add(new THREE.Mesh(frameGeo, frameMat));
     this.disposables.push(frameGeo);
+
+    yield;
 
     /* 03 — Chassi estrutural usinado com frisos fresados */
     const l3 = new THREE.Group();
@@ -242,6 +270,8 @@ export class MonolithEngine {
     }
     this.disposables.push(plateGeo, rodGeo, capGeo);
 
+    yield;
+
     /* 05 — Base em basalto obsidiana com selo gravado */
     const l5 = new THREE.Group();
     const baseGeo = slab(2.04, 2.8, 0.09, 0.022, 0.02);
@@ -256,13 +286,22 @@ export class MonolithEngine {
       l.position.z = ASSEMBLED_Z[i];
       this.pivot.add(l);
     });
+
+    // sombra de contato
+    const shTex = contactShadowTexture();
+    const shMat = new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.6 });
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.6), shMat);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.scene.add(this.shadow);
+    this.disposables.push(shTex, shMat, this.shadow.geometry);
+    yield;
   }
 
   private handleLost = (e: Event) => {
     e.preventDefault();
     cancelAnimationFrame(this.raf);
     this.raf = 0;
-    this.opts.onLost();
+    this.opts.onLost(true);
   };
 
   private onPointer = (e: PointerEvent) => {
@@ -286,7 +325,12 @@ export class MonolithEngine {
 
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
-    if (!stage.visible || document.hidden) return;
+    if (!stage.visible || document.hidden) return this.nitidez.pausar();
+    this.nitidez.quadro(now);
+    this.desenhar(now);
+  };
+
+  private desenhar(now: number) {
     const faceChanged = this.face.update(now);
 
     this.tilt.x += (this.tilt.tx - this.tilt.x) * 0.06;
@@ -323,7 +367,7 @@ export class MonolithEngine {
 
     this.renderer.render(this.scene, this.camera);
     this.updateAnchors();
-  };
+  }
 
   private updateAnchors() {
     if (stage.explode < 0.02) return;
@@ -337,13 +381,14 @@ export class MonolithEngine {
   }
 
   dispose() {
+    this.morto = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     window.removeEventListener('pointermove', this.onPointer);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleLost);
     this.face.dispose();
     this.disposables.forEach((d) => d.dispose());
-    this.envRT.dispose();
+    this.envRT?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -353,7 +398,7 @@ interface Props {
   mobile: boolean;
   reduced: boolean;
   finePointer: boolean;
-  onLost: () => void;
+  onLost: (volta: boolean) => void;
 }
 
 export default function MonolithScene({ mobile, reduced, finePointer, onLost }: Props) {
@@ -365,10 +410,10 @@ export default function MonolithScene({ mobile, reduced, finePointer, onLost }: 
     if (!ref.current) return;
     let engine: MonolithEngine | null = null;
     try {
-      engine = new MonolithEngine(ref.current, { mobile, reduced, finePointer, onLost: () => lostRef.current() });
+      engine = new MonolithEngine(ref.current, { mobile, reduced, finePointer, onLost: (volta) => lostRef.current(volta) });
     } catch (err) {
       console.warn('[VÉRTICE] WebGL indisponível, ativando fallback CSS.', err);
-      lostRef.current();
+      lostRef.current(false);
     }
     return () => engine?.dispose();
   }, [mobile, reduced, finePointer]);

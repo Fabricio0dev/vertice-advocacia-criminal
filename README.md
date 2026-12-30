@@ -9,7 +9,9 @@ npm run build      # tsc --noEmit + build de produção
 npm run preview    # serve dist/ em http://localhost:4173
 ```
 
-Parâmetros de teste na URL: `?fallback` força o Monólito em CSS 3D (sem WebGL); `?motion=full` ignora `prefers-reduced-motion`.
+**Celulares lentos:** todos recebem o 3D e as animações. O site mede a placa antes de mostrar a cena e ajusta só a nitidez, ao vivo (`src/lib/nitidez.ts`). Sem placa 3D, ou se ela não der conta, entra o Monólito em CSS 3D, com a mesma coreografia. Se o celular tirar a placa do site, o 3D volta sozinho.
+
+Parâmetros de teste na URL: `?diagnostico` mostra um painel com quadros por segundo e nitidez; `?placa=fraca` aceita desenho por software; `?fallback` força o Monólito em CSS 3D (sem WebGL); `?motion=full` ignora `prefers-reduced-motion`.
 
 ## Onde substituir
 - Textos, áreas, equipe, FAQ, contatos: `src/data/siteContent.ts`

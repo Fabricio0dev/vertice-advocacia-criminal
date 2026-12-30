@@ -1,10 +1,7 @@
-/** Detecta WebGL. `?fallback` na URL força o Monólito CSS (para testes). */
+/**
+ * O navegador tem WebGL? Criar um contexto só para testar travava a abertura em celular lento;
+ * a placa é conferida quando a cena real é criada. `?fallback` na URL força o Monólito CSS (para testes).
+ */
 export function webglAvailable() {
-  try {
-    if (new URLSearchParams(window.location.search).has('fallback')) return false;
-    const c = document.createElement('canvas');
-    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
-  } catch {
-    return false;
-  }
+  return typeof WebGL2RenderingContext !== 'undefined' && !new URLSearchParams(window.location.search).has('fallback');
 }
